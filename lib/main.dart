@@ -1,266 +1,220 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-void main() => runApp(const CampusCompanionApp());
+void main() => runApp(const MyApp());
 
-/// -------- Preference Keys (single source of truth) --------
-class PrefsKeys {
-  static const darkMode = 'dark_mode';
-  static const department = 'preferred_department';
-  static const language = 'preferred_language';
-}
-
-const List<String> departments = [
-  'Computer Science',
-  'Software Engineering',
-  'Electrical Engineering',
-  'Business Administration',
-  'Mathematics',
-];
-
-const List<String> languages = ['English', 'Urdu', 'Arabic', 'French'];
-
-class CampusCompanionApp extends StatefulWidget {
-  const CampusCompanionApp({super.key});
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
   @override
-  State<CampusCompanionApp> createState() => _CampusCompanionAppState();
+  Widget build(BuildContext context) {
+    return const MaterialApp(home: CampusNoticeScreen());
+  }
 }
 
-class _CampusCompanionAppState extends State<CampusCompanionApp> {
-  // ---- In-memory state ----
-  bool _darkMode = false;
-  String _department = departments.first;
-  String _language = languages.first;
-  bool _loaded = false;
+class CampusNoticeScreen extends StatefulWidget {
+  const CampusNoticeScreen({super.key});
+
+  @override
+  State<CampusNoticeScreen> createState() => _CampusNoticeScreenState();
+}
+
+class _CampusNoticeScreenState extends State<CampusNoticeScreen> {
+  // Initialize Notification Plugin
+  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
+      FlutterLocalNotificationsPlugin();
+
+  // State for Reminder Toggle
+  bool _isReminderEnabled = true;
+
+  // Notice Data
+  final String noticeTitle = 'Mid-Term Exam Schedule Announced';
+  final String noticeDate = 'Date: 15th November 2026';
+  final String noticeDesc =
+      'The mid-term exams will commence from next Monday. '
+      'Please check the notice board or student portal for the detailed date sheet. '
+      'Bring your ID cards to the exam hall.';
 
   @override
   void initState() {
     super.initState();
-    _loadAll(); // load saved values on start
+    _initNotifications();
   }
 
-  // =====================================================
-  //  LOAD  (runs once on app start)
-  // =====================================================
-  Future<void> _loadAll() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _darkMode = prefs.getBool(PrefsKeys.darkMode) ?? false;
-      _department = prefs.getString(PrefsKeys.department) ?? departments.first;
-      _language = prefs.getString(PrefsKeys.language) ?? languages.first;
-      _loaded = true;
-    });
-  }
-
-  // =====================================================
-  //  SAVE  (runs on every change)
-  // =====================================================
-  Future<void> _saveDarkMode(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(PrefsKeys.darkMode, value);
-    setState(() => _darkMode = value);
-  }
-
-  Future<void> _saveDepartment(String value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(PrefsKeys.department, value);
-    setState(() => _department = value);
-  }
-
-  Future<void> _saveLanguage(String value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(PrefsKeys.language, value);
-    setState(() => _language = value);
-  }
-
-  // =====================================================
-  //  CLEAR ALL
-  // =====================================================
-  Future<void> _clearAll() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-    setState(() {
-      _darkMode = false;
-      _department = departments.first;
-      _language = languages.first;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Loading splash while reading disk (prevents theme flash)
-    if (!_loaded) {
-      return const MaterialApp(
-        home: Scaffold(body: Center(child: CircularProgressIndicator())),
-      );
-    }
-
-    return MaterialApp(
-      title: 'Campus Companion',
-      debugShowCheckedModeBanner: false,
-      theme: _darkMode
-          ? ThemeData.dark(useMaterial3: true)
-          : ThemeData.light(useMaterial3: true),
-      home: SettingsScreen(
-        darkMode: _darkMode,
-        department: _department,
-        language: _language,
-        onDarkModeChanged: _saveDarkMode,
-        onDepartmentChanged: _saveDepartment,
-        onLanguageChanged: _saveLanguage,
-        onClearAll: _clearAll,
-      ),
+  // Setup & Request Permissions
+  void _initNotifications() async {
+    const AndroidInitializationSettings initializationSettingsAndroid =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    
+    const DarwinInitializationSettings initializationSettingsIOS =
+        DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
     );
+
+    const InitializationSettings initializationSettings = InitializationSettings(
+      android: initializationSettingsAndroid,
+      iOS: initializationSettingsIOS,
+    );
+
+    await flutterLocalNotificationsPlugin.initialize(initializationSettings);
+
+    // Request permission for Android 13+
+    await flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
   }
-}
 
-// =========================================================
-//  SETTINGS SCREEN
-// =========================================================
-class SettingsScreen extends StatelessWidget {
-  final bool darkMode;
-  final String department;
-  final String language;
-  final ValueChanged<bool> onDarkModeChanged;
-  final ValueChanged<String> onDepartmentChanged;
-  final ValueChanged<String> onLanguageChanged;
-  final Future<void> Function() onClearAll;
+  // Share Notice Function
+  void _shareNotice() {
+    final shareText = '$noticeTitle\n\n$noticeDate\n\n$noticeDesc';
+    Share.share(shareText, subject: noticeTitle);
+  }
 
-  const SettingsScreen({
-    super.key,
-    required this.darkMode,
-    required this.department,
-    required this.language,
-    required this.onDarkModeChanged,
-    required this.onDepartmentChanged,
-    required this.onLanguageChanged,
-    required this.onClearAll,
-  });
-
-  Future<void> _confirmClear(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clear All Preferences?'),
-        content: const Text(
-          'Dark Mode, Department and Language will reset to defaults. '
-          'This cannot be undone.',
+  // Trigger Local Reminder Function
+  void _triggerReminder() async {
+    if (!_isReminderEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Reminders are disabled. Please enable them first.'),
+          backgroundColor: Colors.red,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Reminder set! Notification in 3 seconds...')),
     );
 
-    if (confirmed == true) {
-      await onClearAll();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('All preferences cleared.')),
-        );
-      }
-    }
+    // 3-second delay just to demonstrate the local trigger
+    Future.delayed(const Duration(seconds: 3), () async {
+      const AndroidNotificationDetails androidDetails =
+          AndroidNotificationDetails(
+        'campus_reminders', 
+        'Campus Reminders',
+        channelDescription: 'Channel for Campus Notice Reminders',
+        importance: Importance.max,
+        priority: Priority.high,
+      );
+
+      const NotificationDetails platformDetails =
+          NotificationDetails(android: androidDetails);
+
+      await flutterLocalNotificationsPlugin.show(
+        0,
+        'Reminder: $noticeTitle',
+        'Don\'t forget! $noticeDate',
+        platformDetails,
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings'), centerTitle: true),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // ---- Live preview of what is currently saved ----
-          Card(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: AppBar(
+        title: const Text('Campus Notice'),
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+      ),
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            children: [
+              // 1. Notice Card UI
+              Card(
+                elevation: 4,
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        noticeTitle,
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        noticeDate,
+                        style:
+                            const TextStyle(fontSize: 14, color: Colors.grey),
+                      ),
+                      const Divider(height: 24),
+                      Text(
+                        noticeDesc,
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              
+              const SizedBox(height: 24),
+              
+              // 2. Share and Remind Buttons
+              Row(
                 children: [
-                  Text('Currently Saved',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Text('Dark Mode : ${darkMode ? "ON" : "OFF"}'),
-                  Text('Department : $department'),
-                  Text('Language : $language'),
+                  // Share Button
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.share),
+                        label: const Text('Share'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blue,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _shareNotice,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  // Remind Me Button
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.alarm),
+                        label: const Text('Remind Me'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.orange.shade800,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _triggerReminder,
+                      ),
+                    ),
+                  ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 16),
 
-          // ---- PREFERENCE 1: Dark Mode ----
-          SwitchListTile(
-            secondary: const Icon(Icons.dark_mode),
-            title: const Text('Dark Mode'),
-            subtitle: const Text('Theme preference'),
-            value: darkMode,
-            onChanged: onDarkModeChanged,
-          ),
-          const Divider(),
+              const SizedBox(height: 24),
+              const Divider(),
 
-          // ---- PREFERENCE 2: Department ----
-          ListTile(
-            leading: const Icon(Icons.school),
-            title: const Text('Preferred Department'),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: DropdownButton<String>(
-                isExpanded: true,
-                value: department,
-                items: departments
-                    .map((d) => DropdownMenuItem(value: d, child: Text(d)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) onDepartmentChanged(v);
+              // 3. Settings Toggle
+              SwitchListTile(
+                title: const Text(
+                  'Enable Reminders',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: const Text('Turn this off to disable local notifications'),
+                value: _isReminderEnabled,
+                activeColor: Colors.blue,
+                onChanged: (bool value) {
+                  setState(() {
+                    _isReminderEnabled = value;
+                  });
                 },
               ),
-            ),
+            ],
           ),
-          const Divider(),
-
-          // ---- PREFERENCE 3: Language ----
-          ListTile(
-            leading: const Icon(Icons.language),
-            title: const Text('Language'),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: DropdownButton<String>(
-                isExpanded: true,
-                value: language,
-                items: languages
-                    .map((l) => DropdownMenuItem(value: l, child: Text(l)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) onLanguageChanged(v);
-                },
-              ),
-            ),
-          ),
-          const SizedBox(height: 32),
-
-          // ---- Clear ----
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.delete_forever),
-              label: const Text('Clear All Preferences'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.red,
-                side: const BorderSide(color: Colors.red),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              onPressed: () => _confirmClear(context),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
